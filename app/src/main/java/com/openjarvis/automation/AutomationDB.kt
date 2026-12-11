@@ -2,6 +2,8 @@ package com.openjarvis.automation
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 
@@ -15,6 +17,7 @@ data class AutomationEntity(
     val scheduleMinute: Int = 0,
     val scheduleDayOfWeek: Int = 0,
     val scheduleIntervalMs: Long = 0,
+    @ColumnInfo(defaultValue = "0")
     val scheduleAtMs: Long = 0,
     val enabled: Boolean = true,
     val lastRun: Long? = null,
@@ -90,11 +93,19 @@ internal fun AutomationEntity.toAutomation() = AutomationManager.Automation(
     runCount = runCount
 )
 
-@Database(entities = [AutomationEntity::class], version = 1)
+@Database(entities = [AutomationEntity::class], version = 2)
 abstract class AutomationDB : RoomDatabase() {
     abstract fun automationDao(): AutomationDao
     
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE automations ADD COLUMN scheduleAtMs INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         @Volatile private var INSTANCE: AutomationDB? = null
         
         fun getInstance(context: Context): AutomationDB {
@@ -103,7 +114,9 @@ abstract class AutomationDB : RoomDatabase() {
                     context.applicationContext,
                     AutomationDB::class.java,
                     "automations.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build().also { INSTANCE = it }
             }
         }
     }
