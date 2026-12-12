@@ -8,6 +8,10 @@ import com.openjarvis.agent.AgentState
 import com.openjarvis.graphify.GraphifyRepository
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.PrintWriter
@@ -52,9 +56,9 @@ class SocketServer(
 
         internal fun parseRequest(line: String): Pair<String, String>? {
             return try {
-                val json = org.json.JSONObject(line)
-                val cmd = json.optString("cmd", "")
-                val requestId = json.optString("requestId", "")
+                val json = Json.parseToJsonElement(line).jsonObject
+                val cmd = json["cmd"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val requestId = json["requestId"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
                 if (cmd.isBlank()) null
                 else Pair(requestId, cmd)
