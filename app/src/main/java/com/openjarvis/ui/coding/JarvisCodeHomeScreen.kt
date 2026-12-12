@@ -1,6 +1,13 @@
 
 package com.openjarvis.ui.coding
 
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -14,12 +21,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +107,60 @@ fun JarvisCodeHomeScreen(
         mutableStateOf("")
     }
 
+    val speechRecognitionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spokenText = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+
+            if (!spokenText.isNullOrBlank()) {
+                prompt = if (prompt.isBlank()) {
+                    spokenText
+                } else {
+                    "$prompt $spokenText"
+                }
+            }
+        }
+    }
+
+    val startSpeechRecognition: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "JARVIS에게 말해 보세요")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+
+        try {
+            speechRecognitionLauncher.launch(intent)
+        } catch (error: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                "사용할 수 있는 음성 인식 서비스가 없습니다.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startSpeechRecognition()
+        } else {
+            Toast.makeText(
+                context,
+                "음성 입력을 사용하려면 마이크 권한이 필요합니다.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     Scaffold(
         modifier = modifier,
         containerColor = JBackground,
@@ -150,6 +215,21 @@ fun JarvisCodeHomeScreen(
                                 !chatState.isGenerating,
                             isGenerating = chatState.isGenerating,
                             onStop = chatController::cancelResponse,
+                            onVoiceInput = {
+                                val hasAudioPermission =
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+
+                                if (hasAudioPermission) {
+                                    startSpeechRecognition()
+                                } else {
+                                    audioPermissionLauncher.launch(
+                                        Manifest.permission.RECORD_AUDIO
+                                    )
+                                }
+                            },
                             onSend = {
                                 val text = prompt.trim()
                                 if (text.isNotEmpty()) {
@@ -735,6 +815,7 @@ private fun PromptBar(
     enabled: Boolean,
     isGenerating: Boolean,
     onStop: () -> Unit,
+    onVoiceInput: () -> Unit,
     onSend: () -> Unit,
 ) {
     Row(
@@ -759,6 +840,21 @@ private fun PromptBar(
             singleLine = true,
             shape = RoundedCornerShape(15.dp)
         )
+
+        Spacer(Modifier.width(7.dp))
+
+        IconButton(
+            onClick = onVoiceInput,
+            modifier = Modifier
+                .size(42.dp)
+                .background(JSurface2, CircleShape)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = "음성 입력",
+                tint = JCyan,
+            )
+        }
 
         Spacer(Modifier.width(7.dp))
 
