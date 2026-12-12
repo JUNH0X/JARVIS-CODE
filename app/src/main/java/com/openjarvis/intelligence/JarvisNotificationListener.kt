@@ -1,18 +1,14 @@
 package com.openjarvis.intelligence
 
 import android.app.Notification
+import android.util.Log
 import android.content.pm.PackageManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.openjarvis.graphify.GraphifyRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import com.openjarvis.accessibility.JarvisAccessibilityService
 
 class JarvisNotificationListener : NotificationListenerService() {
     
-    private val scope = CoroutineScope(Dispatchers.IO)
-    private var graphifyRepo: GraphifyRepository? = null
     private val notifications = mutableListOf<JarvisNotification>()
     
     companion object {
@@ -35,6 +31,17 @@ class JarvisNotificationListener : NotificationListenerService() {
             "com.stripe",
             "com.razorpay"
         )
+        private val messagingApps = listOf(
+            "com.whatsapp",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.instagram.android",
+            "com.facebook.orca",
+            "org.telegram.messenger",
+            "com.slack",
+            "com.discord"
+        )
+        private const val TAG = "JarvisNotification"
         
         fun shouldProcessNotification(packageName: String): Boolean {
             return packageName !in PRIVACY_PROTECTED_APPS
@@ -48,14 +55,7 @@ class JarvisNotificationListener : NotificationListenerService() {
         
         val parsed = parseNotification(sbn)
         notifications.add(parsed)
-        
-        scope.launch {
-            try {
-                graphifyRepo?.logNotification(
-                    "${parsed.packageName}: ${parsed.title}"
-                )
-            } catch (e: Exception) { }
-        }
+        Log.d(TAG, "Notification received from ${parsed.packageName}")
     }
     
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -78,7 +78,7 @@ class JarvisNotificationListener : NotificationListenerService() {
         val isMessaging = sbn.packageName in messagingApps
         
         val sender = if (isMessaging) {
-            extras.getCharSequence(Notification.EXTRA_SENDER_TEXT)?.toString()
+            extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         } else null
         
         return JarvisNotification(
@@ -149,17 +149,4 @@ class JarvisNotificationListener : NotificationListenerService() {
         val isMessaging: Boolean,
         val sender: String?
     )
-    
-    companion object {
-        private val messagingApps = listOf(
-            "com.whatsapp",
-            "com.google.android.apps.messaging",
-            "com.samsung.android.messaging",
-            "com.instagram.android",
-            "com.facebook.orca",
-            "org.telegram.messenger",
-            "com.slack",
-            "com.discord"
-        )
-    }
 }

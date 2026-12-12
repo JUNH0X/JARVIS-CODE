@@ -3,9 +3,10 @@ package com.openjarvis.accessibility
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.ArrayDeque
 
-class ScreenReader(private val service: JarvisAccessibilityService) {
+class ScreenReader(private val serviceProvider: () -> JarvisAccessibilityService?) {
 
     fun extractAllText(): String {
+        val service = serviceProvider() ?: return ""
         val rootNode = service.rootInActiveWindow ?: return ""
         val builder = StringBuilder()
         extractTextRecursive(rootNode, builder)
@@ -35,6 +36,7 @@ class ScreenReader(private val service: JarvisAccessibilityService) {
     }
 
     fun findNodeByText(text: String): AccessibilityNodeInfo? {
+        val service = serviceProvider() ?: return null
         val rootNode = service.rootInActiveWindow ?: return null
         val result = findNodeRecursive(rootNode, text)
         rootNode.recycle()
@@ -69,6 +71,7 @@ class ScreenReader(private val service: JarvisAccessibilityService) {
     }
 
     fun findNodeByHint(hint: String): AccessibilityNodeInfo? {
+        val service = serviceProvider() ?: return null
         val rootNode = service.rootInActiveWindow ?: return null
         val result = findHintRecursive(rootNode, hint)
         rootNode.recycle()
@@ -101,6 +104,7 @@ class ScreenReader(private val service: JarvisAccessibilityService) {
     }
 
     fun getFocusedNode(): AccessibilityNodeInfo? {
+        val service = serviceProvider() ?: return null
         val rootNode = service.rootInActiveWindow ?: return null
         val focused = rootNode.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         rootNode.recycle()

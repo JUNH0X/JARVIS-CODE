@@ -1,14 +1,13 @@
 package com.openjarvis.accessibility
 
 import com.openjarvis.agent.Action
-import com.openjarvis.agent.ActionPlan
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CopyOnWriteArrayList
 
 class ActionExecutor(private val service: JarvisAccessibilityService) {
 
-    private val screenReader = ScreenReader(service)
+    private val screenReader = ScreenReader { service }
 
     suspend fun execute(actions: List<Action>): ExecutionResult = withContext(Dispatchers.IO) {
         val results = CopyOnWriteArrayList<ActionResult>()
