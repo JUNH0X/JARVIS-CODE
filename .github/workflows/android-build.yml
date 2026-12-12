@@ -36,6 +36,15 @@ jobs:
       - name: Run unit tests and build APK
         run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace --info
 
+      - name: Enable KVM access for emulator
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::KVM device /dev/kvm is unavailable on this runner."
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+
       - name: Run Android instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
