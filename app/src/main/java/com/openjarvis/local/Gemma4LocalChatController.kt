@@ -19,6 +19,8 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
 import com.google.ai.edge.litertlm.SpeculativeDecodingMode
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -45,6 +47,9 @@ private const val TAG = "Gemma4LocalChat"
 private const val MAX_CONTEXT_TOKENS = 4096
 private const val MAX_OUTPUT_TOKENS = 256
 private const val MAX_CONTEXT_TEXT_CHARS = 3000
+private const val MAX_PERSISTED_MESSAGES = 200
+private const val CHAT_HISTORY_PREFS = "jarvis_local_chat_history"
+private const val CHAT_HISTORY_KEY = "messages"
 private const val MODEL_REVISION = "28299f30ee4d43294517a4ac93abd6163412f07f"
 private const val GEMMA4_E4B_SHA256 =
     "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0"
@@ -102,6 +107,10 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
     private val runtimeMutex = Mutex()
     private val closed = AtomicBoolean(false)
     private val mutableUiState = MutableStateFlow(GemmaChatUiState())
+    private val historyPreferences = appContext.getSharedPreferences(
+        CHAT_HISTORY_PREFS,
+        Context.MODE_PRIVATE,
+    )
     private val modelFile = File(
         File(appContext.filesDir, "models"),
         "gemma-4-E4B-it.litertlm",
@@ -127,7 +136,10 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
     private var runtimeMetrics: GemmaRuntimeMetrics? = null
 
     init {
-        scope.launch { refreshModelStatus() }
+        scope.launch {
+            restoreChatHistory()
+            refreshModelStatus()
+        }
     }
 
     fun startDownload() {
@@ -347,6 +359,7 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
         generationJob = scope.launch {
             var inferenceStartedAt = 0L
             var responseCharacters = 0
+            persistChatHistory()
             try {
                 initializeEngine()
                 val activeConversation = createConversation(boundedHistory)
@@ -426,6 +439,7 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
                 }
             } finally {
                 mutableUiState.update { it.copy(isGenerating = false) }
+                persistChatHistory()
             }
         }
         return true
@@ -669,6 +683,58 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
                 )
             ).also { conversation = it }
         }
+
+    private fun restoreChatHistory() {
+        val savedJson = historyPreferences.getString(CHAT_HISTORY_KEY, null) ?: return
+
+        try {
+            val array = JSONArray(savedJson)
+            val restored = mutableListOf<GemmaChatMessage>()
+
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val text = item.optString("text", "")
+                if (text.isNotBlank()) {
+                    restored += GemmaChatMessage(
+                        isUser = item.optBoolean("isUser", false),
+                        text = text,
+                    )
+                }
+            }
+
+            mutableUiState.update { current ->
+                if (current.messages.isEmpty()) {
+                    current.copy(messages = restored.takeLast(MAX_PERSISTED_MESSAGES))
+                } else {
+                    current
+                }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not restore local chat history.", error)
+        }
+    }
+
+    private fun persistChatHistory() {
+        try {
+            val array = JSONArray()
+            mutableUiState.value.messages
+                .takeLast(MAX_PERSISTED_MESSAGES)
+                .filter { it.isUser || it.text.isNotBlank() }
+                .forEach { message ->
+                    array.put(
+                        JSONObject()
+                            .put("isUser", message.isUser)
+                            .put("text", message.text)
+                    )
+                }
+
+            historyPreferences.edit()
+                .putString(CHAT_HISTORY_KEY, array.toString())
+                .apply()
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not save local chat history.", error)
+        }
+    }
 
     private fun boundedHistory(
         messages: List<GemmaChatMessage>,
