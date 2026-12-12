@@ -39,7 +39,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import com.openjarvis.local.Gemma4LocalChatController
-import com.openjarvis.local.Gemma4_E4B_SIZE_BYTES
+import com.openjarvis.local.GEMMA4_E4B_SIZE_BYTES
 import com.openjarvis.local.GemmaBackendPreference
 import com.openjarvis.local.GemmaChatMessage
 import com.openjarvis.local.GemmaChatUiState
