@@ -1,3 +1,4 @@
+
 package com.openjarvis.local
 
 import android.app.ActivityManager
@@ -121,6 +122,7 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
     private var conversation: Conversation? = null
     private var engineLoadJob: Job? = null
     private var downloadJob: Job? = null
+    private var backendSwitchJob: Job? = null
     private var generationJob: Job? = null
     private var runtimeMetrics: GemmaRuntimeMetrics? = null
 
@@ -129,7 +131,16 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
     }
 
     fun startDownload() {
-        if (closed.get() || downloadJob?.isActive == true) return
+        if (
+            closed.get() ||
+            downloadJob?.isActive == true ||
+            engineLoadJob?.isActive == true ||
+            backendSwitchJob?.isActive == true ||
+            generationJob?.isActive == true
+        ) {
+            return
+        }
+
         downloadJob = scope.launch {
             var modelInstalled = false
             try {
@@ -156,7 +167,6 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
                 }
                 initializeEngine()
             } catch (cancelled: CancellationException) {
-                refreshModelStatus()
                 throw cancelled
             } catch (error: PinnedModelDownloader.InsufficientModelStorageException) {
                 mutableUiState.update {
@@ -206,16 +216,30 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
     fun cancelDownload() {
         val job = downloadJob ?: return
         scope.launch {
+            val wasActive = job.isActive
             job.cancelAndJoin()
+            if (wasActive) {
+                releaseRuntime()
+            }
             refreshModelStatus()
         }
     }
 
     fun loadModel() {
-        if (closed.get() || engineLoadJob?.isActive == true) return
+        if (
+            closed.get() ||
+            downloadJob?.isActive == true ||
+            backendSwitchJob?.isActive == true ||
+            engineLoadJob?.isActive == true
+        ) {
+            return
+        }
+
         engineLoadJob = scope.launch {
             try {
                 initializeEngine()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: OutOfMemoryError) {
                 releaseRuntime()
                 mutableUiState.update {
@@ -244,20 +268,30 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
     }
 
     fun toggleBackendPreference() {
-        if (closed.get() || generationJob?.isActive == true || downloadJob?.isActive == true) {
+        if (
+            closed.get() ||
+            generationJob?.isActive == true ||
+            downloadJob?.isActive == true ||
+            engineLoadJob?.isActive == true ||
+            backendSwitchJob?.isActive == true
+        ) {
             return
         }
+
         val nextPreference = when (mutableUiState.value.backendPreference) {
             GemmaBackendPreference.GPU_FIRST -> GemmaBackendPreference.CPU_ONLY
             GemmaBackendPreference.CPU_ONLY -> GemmaBackendPreference.GPU_FIRST
         }
-        scope.launch {
-            releaseRuntime()
-            mutableUiState.update {
-                it.copy(backendPreference = nextPreference, error = null)
-            }
+
+        backendSwitchJob = scope.launch {
             try {
+                releaseRuntime()
+                mutableUiState.update {
+                    it.copy(backendPreference = nextPreference, error = null)
+                }
                 initializeEngine()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: OutOfMemoryError) {
                 releaseRuntime()
                 mutableUiState.update {
@@ -419,8 +453,12 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
 
     fun onAppBackgrounded() {
         if (closed.get()) return
+
         scope.launch {
             downloadJob?.cancelAndJoin()
+            engineLoadJob?.cancelAndJoin()
+            backendSwitchJob?.cancelAndJoin()
+
             generationJob?.let { job ->
                 try {
                     conversation?.cancelProcess()
@@ -429,16 +467,23 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
                 } catch (error: LinkageError) {
                     Log.e(TAG, "Native cancellation failed while backgrounding.", error)
                 }
+
                 job.cancelAndJoin()
             }
+
             releaseRuntime()
+            refreshModelStatus()
         }
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+
         scope.launch {
             downloadJob?.cancelAndJoin()
+            engineLoadJob?.cancelAndJoin()
+            backendSwitchJob?.cancelAndJoin()
+
             generationJob?.let { job ->
                 try {
                     conversation?.cancelProcess()
@@ -447,8 +492,10 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
                 } catch (error: LinkageError) {
                     Log.e(TAG, "Native cancellation failed while closing.", error)
                 }
+
                 job.cancelAndJoin()
             }
+
             releaseRuntime()
             rootJob.cancel()
         }
@@ -553,6 +600,9 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
                         it.copy(modelStatus = GemmaModelStatus.Loaded(metrics))
                     }
                     return@withLock
+                } catch (cancelled: CancellationException) {
+                    candidate?.let(::closeCandidate)
+                    throw cancelled
                 } catch (error: OutOfMemoryError) {
                     candidate?.let(::closeCandidate)
                     throw error
