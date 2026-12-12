@@ -6,14 +6,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
 import org.junit.Assert.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.Dispatchers
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AnalysisEngineTest {
 
     @Test
-    fun threeIdenticalSequencesShouldCreatePatternWithPositiveConfidence() = runTest(Dispatchers.IO) {
+    fun threeIdenticalSequencesShouldCreatePatternWithPositiveConfidence() = runTest {
         val context = testContext()
         val engine = AnalysisEngine(context)
         val repo = GraphifyRepository(context)
@@ -37,7 +36,7 @@ class AnalysisEngineTest {
     }
 
     @Test
-    fun confidenceDecaysAfterSevenDaysStale() = runTest(Dispatchers.IO) {
+    fun confidenceDecaysAfterSevenDaysStale() = runTest {
         val context = testContext()
         val engine = AnalysisEngine(context)
         val repo = GraphifyRepository(context)
@@ -66,7 +65,7 @@ class AnalysisEngineTest {
     }
 
     @Test
-    fun contactFuzzyMatchWithinDistanceTwo() = runTest(Dispatchers.IO) {
+    fun contactFuzzyMatchWithinDistanceTwo() = runTest {
         val context = testContext()
         val repo = GraphifyRepository(context)
 
