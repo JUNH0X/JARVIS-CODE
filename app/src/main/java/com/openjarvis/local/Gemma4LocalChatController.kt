@@ -229,6 +229,7 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
         if (
             closed.get() ||
             downloadJob?.isActive == true ||
+            generationJob?.isActive == true ||
             backendSwitchJob?.isActive == true ||
             engineLoadJob?.isActive == true
         ) {
@@ -490,7 +491,7 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
                 } catch (error: Exception) {
                     Log.e(TAG, "Could not stop inference while closing.", error)
                 } catch (error: LinkageError) {
-                    Log.e(TAG, "Native cancellation failed while closing.", error)
+                    Log.e(TAG, "Native inference cancellation failed while closing.", error)
                 }
 
                 job.cancelAndJoin()
