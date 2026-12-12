@@ -1,14 +1,19 @@
 package com.openjarvis.graphify
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
 import org.junit.Assert.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.Dispatchers
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class AnalysisEngineTest {
 
     @Test
-    fun `3 identical sequences should create PatternNode with confidence > 0`() = runTest(Dispatchers.IO) {
+    fun `three identical sequences should create a pattern with positive confidence`() = runTest(Dispatchers.IO) {
         val context = testContext()
         val engine = AnalysisEngine(context)
         val repo = GraphifyRepository(context)
@@ -84,7 +89,5 @@ class AnalysisEngineTest {
             fuzzyMatch1 != null || fuzzyMatch2 != null)
     }
 
-    private fun testContext(): android.content.Context {
-        return androidx.compose.ui.platform.LocalContext.current.applicationContext
-    }
+    private fun testContext(): Context = ApplicationProvider.getApplicationContext()
 }
