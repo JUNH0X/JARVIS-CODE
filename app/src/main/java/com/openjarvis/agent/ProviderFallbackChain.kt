@@ -1,14 +1,14 @@
 package com.openjarvis.agent
 
 import android.content.Context
-import com.openjarvis.graphify.GraphifyRepository
+import android.util.Log
 import com.openjarvis.llm.LLMProvider
 import com.openjarvis.llm.UniversalAdapter
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONException
 
 class ProviderFallbackChain(private val context: Context) {
     
-    private val graphifyRepo = GraphifyRepository(context)
     private val cooldownMap = mutableMapOf<String, Long>()
     private val _notification = MutableStateFlow<String?>(null)
     
@@ -32,7 +32,7 @@ class ProviderFallbackChain(private val context: Context) {
         for ((provider, name) in providers) {
             if (isInCooldown(name)) continue
             
-            val result = runCatching { provider.complete(system, user) }
+            val result = provider.complete(system, user)
             
             if (result.isSuccess) {
                 return result
@@ -40,7 +40,7 @@ class ProviderFallbackChain(private val context: Context) {
             
             val errorMsg = result.exceptionOrNull()?.message ?: ""
             
-            graphifyRepo.logProviderFailure(name, errorMsg)
+            Log.w(TAG, "Provider $name failed: $errorMsg")
             
             if (errorMsg.contains("429")) {
                 cooldownMap[name] = System.currentTimeMillis() + 60_000
@@ -65,6 +65,10 @@ class ProviderFallbackChain(private val context: Context) {
     }
     
     fun getNotification() = _notification
+
+    private companion object {
+        const val TAG = "ProviderFallbackChain"
+    }
 }
 
 object JarvisErrorTranslator {

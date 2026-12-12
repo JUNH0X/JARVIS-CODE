@@ -54,7 +54,7 @@ class TutorialMode(private val context: Context) {
         val stepNum = stepHistory.size + 1
         val narration = generateNarration(action)
         
-        val step = TutorialStep(stepNum, action.description ?: action.action, bounds, narration)
+        val step = TutorialStep(stepNum, action.text ?: action.label ?: action.action, bounds, narration)
         currentStepFlow.value = step
         
         showHighlight(bounds, narration)
