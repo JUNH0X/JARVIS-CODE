@@ -90,3 +90,60 @@ dependencies {
     debugImplementation 'androidx.compose.ui:ui-tooling'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
+
+// ===== TEMP DIAG (diag/startup-crash-evidence only; never merge) =====
+// Emits evidence as GitHub Actions annotations so it can be read without CI log access.
+def diagEmit = { String title, String text ->
+    def limited = text.length() > 9000 ? text.substring(0, 9000) : text
+    def msg = limited.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+    println("::notice title=${title}::${msg}")
+}
+
+tasks.register('diagDeps') {
+    doLast {
+        def wantedGroups = [
+            'androidx.compose', 'androidx.lifecycle', 'androidx.activity', 'androidx.core',
+            'androidx.savedstate', 'androidx.startup', 'androidx.work', 'androidx.room',
+            'com.google.ai.edge.litertlm', 'org.jetbrains.kotlin'
+        ]
+        def all = new TreeSet<String>()
+        def changed = new TreeSet<String>()
+        def cfg = project.configurations.getByName('debugRuntimeClasspath')
+        cfg.incoming.resolutionResult.allComponents.each { comp ->
+            def mv = comp.moduleVersion
+            if (mv == null) return
+            if (!wantedGroups.any { mv.group == it || mv.group.startsWith(it + '.') }) return
+            def reasons = comp.selectionReason.descriptions.collect { it.description }.join('|')
+            def froms = comp.dependents.take(2).collect { d ->
+                "${d.from.moduleVersion?.name}:${d.from.moduleVersion?.version}->${d.requested.displayName}"
+            }.join('; ')
+            def line = "${mv.group}:${mv.name}:${mv.version} [${reasons}] <= ${froms}".toString()
+            all.add(line)
+            if (reasons.contains('conflict') || reasons.contains('constraint')) changed.add(line)
+        }
+        diagEmit('diag_resolved_deps_changed', changed.join('\n'))
+        diagEmit('diag_resolved_deps_all', all.join('\n'))
+    }
+}
+
+tasks.register('diagLogcat') {
+    doLast {
+        def sh = { String cmd ->
+            try {
+                def p = ['sh', '-c', cmd + ' 2>&1'].execute()
+                def out = p.text
+                p.waitFor()
+                return out
+            } catch (Throwable t) {
+                return "(failed: ${t})".toString()
+            }
+        }
+        diagEmit('diag_logcat_crash_buffer', sh('adb logcat -d -b crash'))
+        diagEmit('diag_logcat_filtered', sh("adb logcat -d -b main -b system | grep -E 'AndroidRuntime|FATAL|Gemma4|openjarvis|Process com' | tail -120"))
+    }
+}
+
+afterEvaluate {
+    tasks.named('preBuild').configure { dependsOn('diagDeps') }
+    tasks.named('connectedDebugAndroidTest').configure { finalizedBy('diagLogcat') }
+}
