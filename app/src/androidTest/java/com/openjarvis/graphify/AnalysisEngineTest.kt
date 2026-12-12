@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 class AnalysisEngineTest {
 
     @Test
-    fun `three identical sequences should create a pattern with positive confidence`() = runTest(Dispatchers.IO) {
+    fun threeIdenticalSequencesShouldCreatePatternWithPositiveConfidence() = runTest(Dispatchers.IO) {
         val context = testContext()
         val engine = AnalysisEngine(context)
         val repo = GraphifyRepository(context)
@@ -37,7 +37,7 @@ class AnalysisEngineTest {
     }
 
     @Test
-    fun `confidence decays after 7 days stale`() = runTest(Dispatchers.IO) {
+    fun confidenceDecaysAfterSevenDaysStale() = runTest(Dispatchers.IO) {
         val context = testContext()
         val engine = AnalysisEngine(context)
         val repo = GraphifyRepository(context)
@@ -66,7 +66,7 @@ class AnalysisEngineTest {
     }
 
     @Test
-    fun `contact fuzzy match within distance 2`() = runTest(Dispatchers.IO) {
+    fun contactFuzzyMatchWithinDistanceTwo() = runTest(Dispatchers.IO) {
         val context = testContext()
         val repo = GraphifyRepository(context)
 
