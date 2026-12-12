@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +34,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalContext
+import com.openjarvis.local.Gemma4LocalChatController
+import com.openjarvis.local.GEMMA4_E4B_SIZE_BYTES
+import com.openjarvis.local.GemmaBackendPreference
+import com.openjarvis.local.GemmaChatMessage
+import com.openjarvis.local.GemmaChatUiState
+import com.openjarvis.local.GemmaModelStatus
+import java.util.Locale
 
 private val JBackground = Color(0xFF050B14)
 private val JSurface = Color(0xFF0D1928)
@@ -53,26 +65,35 @@ private enum class JarvisTab(
     SETTINGS("SETTINGS", Icons.Default.Settings)
 }
 
-private data class ChatMessage(
-    val isUser: Boolean,
-    val text: String
-)
-
 @Composable
 fun JarvisCodeHomeScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current.applicationContext
+    val chatController = remember(context) { Gemma4LocalChatController(context) }
+    val chatState by chatController.uiState.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, chatController) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                chatController.onAppBackgrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            chatController.close()
+        }
+    }
+
     var currentTab by remember {
         mutableStateOf(JarvisTab.ASSISTANT)
     }
 
     var prompt by remember {
         mutableStateOf("")
-    }
-
-    var messages by remember {
-        mutableStateOf(emptyList<ChatMessage>())
     }
 
     Scaffold(
@@ -102,26 +123,39 @@ fun JarvisCodeHomeScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         AssistantScreen(
-                            messages = messages,
-                            modifier = Modifier.weight(1f)
+                            state = chatState,
+                            modifier = Modifier.weight(1f),
+                            onDownload = chatController::startDownload,
+                            onCancelDownload = chatController::cancelDownload,
+                            onLoad = chatController::loadModel,
+                            onToggleBackend = chatController::toggleBackendPreference,
                         )
+
+                        if (chatState.error != null) {
+                            Text(
+                                text = chatState.error.orEmpty(),
+                                color = Color(0xFFFF8B8B),
+                                fontSize = 12.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(JSurface)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
 
                         PromptBar(
                             value = prompt,
                             onValueChange = { prompt = it },
+                            enabled = isModelReady(chatState.modelStatus) &&
+                                !chatState.isGenerating,
+                            isGenerating = chatState.isGenerating,
+                            onStop = chatController::cancelResponse,
                             onSend = {
                                 val text = prompt.trim()
-
                                 if (text.isNotEmpty()) {
-                                    messages = messages +
-                                        ChatMessage(true, text) +
-                                        ChatMessage(
-                                            false,
-                                            "JARVIS CODE 화면 테스트 성공! " +
-                                                "실제 AI 연결은 다음 단계에서 진행합니다."
-                                        )
-
-                                    prompt = ""
+                                    if (chatController.sendMessage(text)) {
+                                        prompt = ""
+                                    }
                                 }
                             }
                         )
@@ -197,7 +231,7 @@ private fun JarvisTopBar() {
             Spacer(Modifier.width(7.dp))
 
             Text(
-                "ONLINE",
+                "LOCAL",
                 color = JCyan,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
@@ -210,8 +244,12 @@ private fun JarvisTopBar() {
 
 @Composable
 private fun AssistantScreen(
-    messages: List<ChatMessage>,
-    modifier: Modifier = Modifier
+    state: GemmaChatUiState,
+    modifier: Modifier = Modifier,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onLoad: () -> Unit,
+    onToggleBackend: () -> Unit,
 ) {
     Column(
         modifier = modifier
@@ -223,7 +261,7 @@ private fun AssistantScreen(
         Spacer(Modifier.height(20.dp))
 
         Text(
-            "SYSTEM INITIALIZED",
+            "GEMMA 4 E4B · OFFLINE",
             color = JCyan,
             fontSize = 10.sp,
             letterSpacing = 3.sp
@@ -256,10 +294,33 @@ private fun AssistantScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            InfoCard("AI ENGINE", "READY", Modifier.weight(1f))
+            InfoCard(
+                "AI ENGINE",
+                when (state.modelStatus) {
+                    GemmaModelStatus.Checking -> "CHECKING"
+                    GemmaModelStatus.Missing -> "DOWNLOAD"
+                    is GemmaModelStatus.Paused -> "PAUSED"
+                    is GemmaModelStatus.Downloading -> "DOWNLOAD"
+                    GemmaModelStatus.Ready -> "READY"
+                    is GemmaModelStatus.Loading -> "LOADING"
+                    is GemmaModelStatus.Loaded -> state.modelStatus.metrics.backend
+                    is GemmaModelStatus.Failed -> "ERROR"
+                },
+                Modifier.weight(1f)
+            )
             InfoCard("VOICE", "NEXT", Modifier.weight(1f))
             InfoCard("EDITOR", "READY", Modifier.weight(1f))
         }
+
+        Spacer(Modifier.height(20.dp))
+
+        GemmaModelCard(
+            state = state,
+            onDownload = onDownload,
+            onCancelDownload = onCancelDownload,
+            onLoad = onLoad,
+            onToggleBackend = onToggleBackend,
+        )
 
         Spacer(Modifier.height(25.dp))
 
@@ -272,14 +333,14 @@ private fun AssistantScreen(
         QuickCommand("오류 분석", "Analyze errors")
         QuickCommand("프로젝트 생성", "Create project")
 
-        if (messages.isNotEmpty()) {
+        if (state.messages.isNotEmpty()) {
             Spacer(Modifier.height(22.dp))
 
             SectionTitle("CONVERSATION")
 
             Spacer(Modifier.height(12.dp))
 
-            messages.forEach { message ->
+            state.messages.forEach { message ->
                 MessageBubble(message)
                 Spacer(Modifier.height(10.dp))
             }
@@ -504,7 +565,142 @@ private fun QuickCommand(
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage) {
+private fun GemmaModelCard(
+    state: GemmaChatUiState,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onLoad: () -> Unit,
+    onToggleBackend: () -> Unit,
+) {
+    val statusText = when (val status = state.modelStatus) {
+        GemmaModelStatus.Checking -> "저장된 모델 확인 중..."
+        GemmaModelStatus.Missing -> "앱에 포함되지 않습니다. 다운로드를 시작해 주세요."
+        is GemmaModelStatus.Paused ->
+            "다운로드가 중단되었습니다. ${formatModelBytes(status.downloadedBytes)} 저장됨."
+        is GemmaModelStatus.Downloading ->
+            "Gemma 4 E4B 다운로드 중 · ${formatModelBytes(status.downloadedBytes)} / 3.66 GB"
+        GemmaModelStatus.Ready -> "모델 다운로드 완료 · 첫 질문에서 엔진을 초기화합니다."
+        is GemmaModelStatus.Loading -> "${status.backend} 엔진 초기화 중..."
+        is GemmaModelStatus.Loaded -> "모델 로드 완료 · ${status.metrics.backend} backend"
+        is GemmaModelStatus.Failed -> status.message
+    }
+    val downloadedBytes = when (val status = state.modelStatus) {
+        is GemmaModelStatus.Paused -> status.downloadedBytes
+        is GemmaModelStatus.Downloading -> status.downloadedBytes
+        is GemmaModelStatus.Failed -> status.downloadedBytes
+        else -> 0L
+    }
+    val isDownloading = state.modelStatus is GemmaModelStatus.Downloading
+    val isFailed = state.modelStatus is GemmaModelStatus.Failed
+    val hasInstalledModel = isModelReady(state.modelStatus) ||
+        (state.modelStatus is GemmaModelStatus.Failed && state.modelStatus.modelInstalled)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = JSurface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, JBorder),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                "GEMMA 4 E4B · LITERT-LM",
+                color = JCyan,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(statusText, color = JText, fontSize = 12.sp)
+
+            if (isDownloading || state.modelStatus is GemmaModelStatus.Paused ||
+                (isFailed && downloadedBytes > 0L)
+            ) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = (downloadedBytes.toFloat() / GEMMA4_E4B_SIZE_BYTES)
+                        .coerceIn(0f, 1f),
+                    modifier = Modifier.fillMaxWidth(),
+                    color = JCyan,
+                    trackColor = JSurface2,
+                )
+                Text(
+                    "${formatModelBytes(downloadedBytes)} / 3.66 GB",
+                    color = JMuted,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            if (state.modelStatus is GemmaModelStatus.Loaded) {
+                val metrics = state.modelStatus.metrics
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = buildString {
+                        append("MTP ")
+                        append(if (metrics.mtpEnabled) "ON" else "OFF")
+                        append(" · init ")
+                        append(metrics.initializationMillis)
+                        append(" ms · app PSS ")
+                        append(metrics.appPssMegabytes)
+                        append(" MB · free RAM ")
+                        append(metrics.availableRamMegabytes)
+                        append(" MB · thermal ")
+                        append(metrics.thermalStatus)
+                        metrics.charactersPerSecond?.let {
+                            append(" · ")
+                            append(String.format(Locale.getDefault(), "%.1f char/s", it))
+                        }
+                    },
+                    color = JMuted,
+                    fontSize = 10.sp,
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            when {
+                state.modelStatus is GemmaModelStatus.Checking ||
+                    state.modelStatus is GemmaModelStatus.Loading -> Unit
+                isDownloading -> OutlinedButton(onClick = onCancelDownload) {
+                    Text("다운로드 일시 중지")
+                }
+                hasInstalledModel -> Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.modelStatus !is GemmaModelStatus.Loaded) {
+                        Button(onClick = onLoad) { Text("모델 불러오기") }
+                    }
+                    OutlinedButton(
+                        onClick = onToggleBackend,
+                        enabled = !state.isGenerating,
+                    ) {
+                        Text(
+                            if (state.backendPreference == GemmaBackendPreference.GPU_FIRST) {
+                                "CPU 성능 비교"
+                            } else {
+                                "GPU 우선 사용"
+                            }
+                        )
+                    }
+                }
+                else -> Button(onClick = onDownload) {
+                    Text(
+                        if (downloadedBytes > 0L) "다운로드 이어받기" else "Gemma 4 E4B 다운로드"
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatModelBytes(bytes: Long): String =
+    String.format(Locale.getDefault(), "%.2f GB", bytes.toDouble() / (1024.0 * 1024.0 * 1024.0))
+
+private fun isModelReady(status: GemmaModelStatus): Boolean =
+    status is GemmaModelStatus.Ready || status is GemmaModelStatus.Loaded
+
+@Composable
+private fun MessageBubble(message: GemmaChatMessage) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.isUser) {
@@ -523,7 +719,7 @@ private fun MessageBubble(message: ChatMessage) {
             border = BorderStroke(1.dp, JBorder)
         ) {
             Text(
-                text = message.text,
+                text = message.text.ifEmpty { if (message.isUser) "" else "생각 중..." },
                 color = JText,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(12.dp)
@@ -536,7 +732,10 @@ private fun MessageBubble(message: ChatMessage) {
 private fun PromptBar(
     value: String,
     onValueChange: (String) -> Unit,
-    onSend: () -> Unit
+    enabled: Boolean,
+    isGenerating: Boolean,
+    onStop: () -> Unit,
+    onSend: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -549,9 +748,10 @@ private fun PromptBar(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
+            enabled = enabled,
             placeholder = {
                 Text(
-                    "JARVIS에게 명령하기...",
+                    "Gemma 4에게 메시지 보내기...",
                     color = JMuted,
                     fontSize = 12.sp
                 )
@@ -563,15 +763,16 @@ private fun PromptBar(
         Spacer(Modifier.width(7.dp))
 
         IconButton(
-            onClick = onSend,
+            onClick = if (isGenerating) onStop else onSend,
+            enabled = isGenerating || enabled,
             modifier = Modifier
                 .size(48.dp)
-                .background(JCyan, CircleShape)
+                .background(if (isGenerating) Color(0xFFFF7474) else JCyan, CircleShape)
         ) {
             Icon(
-                Icons.Default.Send,
-                contentDescription = "전송",
-                tint = JBackground
+                imageVector = if (isGenerating) Icons.Default.Stop else Icons.Default.Send,
+                contentDescription = if (isGenerating) "응답 중단" else "메시지 전송",
+                tint = JBackground,
             )
         }
     }
