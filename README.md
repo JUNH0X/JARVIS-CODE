@@ -16,7 +16,7 @@
 Open Jarvis is an autonomous Android AI agent that accepts natural language
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-brightgreen)](https://developer.android.com)
-[![Kotlin](https://img.shields.io/badge/Kotlin-1.9-blue)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.3-blue)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/tokenarc/open-jarvis)](https://github.com/tokenarc/open-jarvis/stargazers)
 
@@ -173,6 +173,19 @@ jarvis "open youtube"
 jarvis status
 jarvis history
 ```
+
+### Gemma 4 E4B Offline Chat
+
+The Assistant tab can run Gemma 4 E4B locally through Google's LiteRT-LM Android API. The model
+is not bundled with the APK: tap **Download Gemma 4 E4B** in the app to download the pinned
+3.66 GB model into app-private storage. Interrupted downloads can be resumed. Inference prefers
+GPU, falls back to CPU, and attempts CPU multi-token prediction when supported. Chat is offline
+after download and does not execute device actions or require an LLM API key.
+
+The runtime is capped at 4,096 context tokens and 256 output tokens. Backend initialization time,
+app memory, available RAM, thermal status, and response throughput are shown for device testing.
+Physical Galaxy Z Flip6 performance, thermal, and Korean-response validation must be completed
+on the target device.
 
 ---
 
