@@ -44,7 +44,9 @@ private const val TAG = "Gemma4LocalChat"
 private const val MAX_CONTEXT_TOKENS = 4096
 private const val MAX_OUTPUT_TOKENS = 256
 private const val MAX_CONTEXT_TEXT_CHARS = 3000
-private const val MODEL_REVISION = "9695417f248178c63a9f318c6e0c56cb917cb837"
+private const val MODEL_REVISION = "28299f30ee4d43294517a4ac93abd6163412f07f"
+private const val GEMMA4_E4B_SHA256 =
+    "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0"
 private const val MODEL_DOWNLOAD_URL =
     "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/" +
         "$MODEL_REVISION/gemma-4-E4B-it.litertlm?download=true"
@@ -107,6 +109,7 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
         downloadUrl = MODEL_DOWNLOAD_URL,
         modelFile = modelFile,
         expectedBytes = GEMMA4_E4B_SIZE_BYTES,
+        expectedSha256 = GEMMA4_E4B_SHA256,
         availableBytes = {
             StatFs(appContext.filesDir.absolutePath).availableBytes
         },
@@ -160,6 +163,16 @@ class Gemma4LocalChatController(context: Context) : AutoCloseable {
                     it.copy(
                         modelStatus = GemmaModelStatus.Failed(
                             "저장 공간이 부족합니다. 내부 저장 공간을 확보한 뒤 다시 시도해 주세요.",
+                            downloader.partialFile.length(),
+                        )
+                    )
+                }
+            } catch (error: PinnedModelDownloader.ModelIntegrityException) {
+                Log.e(TAG, "Downloaded Gemma 4 E4B model failed integrity verification.", error)
+                mutableUiState.update {
+                    it.copy(
+                        modelStatus = GemmaModelStatus.Failed(
+                            "모델 파일 무결성 검증에 실패했습니다. 다시 다운로드해 주세요.",
                             downloader.partialFile.length(),
                         )
                     )

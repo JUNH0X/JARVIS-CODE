@@ -19,11 +19,18 @@ internal class PinnedModelDownloader(
     private val downloadUrl: String,
     private val modelFile: File,
     private val expectedBytes: Long,
+    private val expectedSha256: String,
     private val availableBytes: () -> Long,
     private val client: OkHttpClient = downloadClient,
 ) {
     val partialFile: File = File(modelFile.parentFile, "${modelFile.name}.part")
     private val checksumFile = File(modelFile.parentFile, "${modelFile.name}.sha256")
+
+    init {
+        require(expectedSha256.matches(SHA256_HASH)) {
+            "Expected model SHA-256 must contain exactly 64 hexadecimal characters."
+        }
+    }
 
     suspend fun download(onProgress: (Long) -> Unit = {}) {
         val directory = modelFile.parentFile
@@ -100,21 +107,19 @@ internal class PinnedModelDownloader(
         if (!modelFile.isFile || modelFile.length() != expectedBytes) return false
 
         val metadata = checksumFile.takeIf { it.isFile }?.readLines()
-        val expectedHash = metadata?.getOrNull(2)
+        val recordedHash = metadata?.getOrNull(2)
             ?.takeIf { it.matches(SHA256_HASH) }
-        if (expectedHash == null) {
-            writeChecksum(hashFile(modelFile))
-            return true
-        }
-
         val currentSize = modelFile.length().toString()
         val currentModified = modelFile.lastModified().toString()
-        if (metadata.getOrNull(0) == currentSize && metadata.getOrNull(1) == currentModified) {
+        if (recordedHash.equals(expectedSha256, ignoreCase = true) &&
+            metadata?.getOrNull(0) == currentSize &&
+            metadata?.getOrNull(1) == currentModified
+        ) {
             return true
         }
 
         val actualHash = hashFile(modelFile)
-        if (!actualHash.equals(expectedHash, ignoreCase = true)) return false
+        if (!actualHash.equals(expectedSha256, ignoreCase = true)) return false
         writeChecksum(actualHash)
         return true
     }
@@ -167,6 +172,16 @@ internal class PinnedModelDownloader(
     private fun installPartial(hash: String = hashFile(partialFile)) {
         if (!partialFile.isFile || partialFile.length() != expectedBytes) {
             throw IOException("Partial model file does not match the expected size.")
+        }
+        if (!hash.equals(expectedSha256, ignoreCase = true)) {
+            if (!partialFile.delete()) {
+                throw ModelIntegrityException(
+                    "Downloaded model SHA-256 did not match and the invalid file could not be removed."
+                )
+            }
+            throw ModelIntegrityException(
+                "Downloaded model SHA-256 did not match the expected digest."
+            )
         }
         if (modelFile.exists() && !modelFile.delete()) {
             throw IOException("Could not replace the old model file.")
@@ -248,6 +263,8 @@ internal class PinnedModelDownloader(
     class InsufficientModelStorageException : IOException(
         "Not enough storage space to download Gemma 4 E4B."
     )
+
+    class ModelIntegrityException(message: String) : IOException(message)
 
     private companion object {
         const val BUFFER_SIZE = 1024 * 1024
