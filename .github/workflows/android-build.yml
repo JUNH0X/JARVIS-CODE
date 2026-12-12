@@ -44,6 +44,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-linux-hw-accel: false
           disable-animations: true
           script: gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace --info
 
