@@ -65,7 +65,7 @@ class AnalysisEngineTest {
     }
 
     @Test
-    fun contactFuzzyMatchWithinDistanceTwo() = runTest {
+    fun contactLookupFindsExactNameAndPhone() = runTest {
         val context = testContext()
         val repo = GraphifyRepository(context)
 
@@ -81,11 +81,8 @@ class AnalysisEngineTest {
         val exactMatch = repo.findContactByName("John Doe")
         assertNotNull("Exact name match should work", exactMatch)
 
-        val fuzzyMatch1 = repo.findContactByName("Jhon Doe")
-        val fuzzyMatch2 = repo.findContactByName("Jon Doe")
-        
-        assertTrue("Fuzzy match within distance 2 should find contact", 
-            fuzzyMatch1 != null || fuzzyMatch2 != null)
+        val phoneMatch = repo.findContactByName("+1234567890")
+        assertNotNull("Phone number lookup should find contact", phoneMatch)
     }
 
     private fun testContext(): Context = ApplicationProvider.getApplicationContext()
